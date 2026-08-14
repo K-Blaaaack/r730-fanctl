@@ -1,20 +1,22 @@
-# fanctl — Dell PowerEdge R730 IPMI 风扇控制脚本
+**English | [中文](README.zh-CN.md)**
 
-基于 `ipmitool` / IPMI `raw` 命令的 R730 手动风扇控制脚本。
+# fanctl — Dell PowerEdge R730 IPMI Fan Control Script
 
-> 适用于 Dell PowerEdge R730 系列（iDRAC8）。通过 IPMI Over LAN（`lanplus`）直接给 iDRAC 下发 OEM raw 指令，接管/恢复风扇转速。
+A manual fan control script for the PowerEdge R730 (iDRAC8), driven by `ipmitool` and IPMI `raw` commands.
 
-## 功能
+> Sends vendor OEM `raw` commands to iDRAC over IPMI Over LAN (`lanplus`) to take over / restore fan speed control.
 
-- 百分比调速：输入 `1-100`，自动转换为十六进制字节
-- 中英双语：根据 `$LANG` 自动检测，运行时可 `lang zh|en` 切换
-- 安全兜底：`Ctrl+C` / 退出时自动恢复 iDRAC 自动散热模式，防止过热
-- 两种模式：交互式命令行 / 单命令一键调用（适合脚本、cron、开机自启）
-- 连接自检：启动先测试 IPMI 连通性，失败即退出
+## Features
 
-## 安装
+- **Percentage speed control**: input `1-100`, automatically converted to a hex byte
+- **Bilingual output**: auto-detects language from `$LANG`, switchable at runtime with `lang zh|en`
+- **Safety net**: `Ctrl+C` / normal exit always restores iDRAC automatic cooling, preventing overheating
+- **Two modes**: interactive prompt, or single-command invocation (great for scripts, cron, boot)
+- **Connection self-check**: tests IPMI connectivity on startup and aborts on failure
 
-依赖 `ipmitool`：
+## Install
+
+Requires `ipmitool`:
 
 ```bash
 # Arch
@@ -23,7 +25,7 @@ sudo pacman -S ipmitool
 sudo apt install ipmitool
 ```
 
-下载脚本并赋予执行权限：
+Clone and make it executable:
 
 ```bash
 git clone https://github.com/K-Blaaaack/r730-fanctl.git
@@ -31,76 +33,76 @@ cd r730-fanctl
 chmod +x fanctl.sh
 ```
 
-## 配置
+## Configuration
 
-编辑 `fanctl.sh` 顶部的连接参数：
+Edit the connection parameters at the top of `fanctl.sh`:
 
 ```bash
-IP="192.168.31.92"   # iDRAC 的 IP
-USER="root"          # 默认 root
-PASS="calvin"        # Dell 出厂默认密码，请务必修改
+IP="192.168.31.92"   # iDRAC IP address
+USER="root"          # default: root
+PASS="calvin"        # Dell factory default password — change it!
 ```
 
-> **安全提醒**：`calvin` 是 Dell 出厂默认密码。未修改时，局域网内任何机器都能通过 IPMI 控制你的风扇甚至远程开关机，请务必先改密。
+> **Security note**: `calvin` is Dell's factory default password. If unchanged, any machine on your LAN can control the fans (or even remotely power the server on/off) via IPMI. Change it first.
 
-## 使用
+## Usage
 
-### 交互模式
+### Interactive mode
 
 ```bash
 ./fanctl.sh
 ```
 
-进入 `fanctl>` 提示符：
+At the `fanctl>` prompt:
 
-| 输入 | 功能 |
+| Input | Action |
 |---|---|
-| `1-100` | 设置风扇转速百分比 |
-| `auto` | 恢复自动控制后重新进入手动 |
-| `status` | 显示当前连接配置 |
-| `lang zh|en` | 切换语言 |
-| `exit` / `quit` / `q` | 退出（自动恢复自动模式） |
-| `Ctrl+C` | 恢复自动模式并退出 |
+| `1-100` | Set fan speed percentage |
+| `auto` | Restore auto control, then re-enter manual mode |
+| `status` | Show current connection settings |
+| `lang zh|en` | Switch language |
+| `exit` / `quit` / `q` | Exit (auto mode restored) |
+| `Ctrl+C` | Restore auto mode and exit |
 
-### 单命令模式
+### Single-command mode
 
 ```bash
-./fanctl.sh 35        # 一键调到 35%
-./fanctl.sh auto      # 恢复自动控制
-./fanctl.sh status    # 查看状态
-./fanctl.sh help      # 查看帮助
+./fanctl.sh 35        # set speed to 35% in one shot
+./fanctl.sh auto      # restore automatic control
+./fanctl.sh status    # show status
+./fanctl.sh help      # show help
 ```
 
-适合开机降噪等场景，例如：
+Ideal for boot-time silencing, e.g.:
 
 ```bash
-# 开机自启 / systemd 或 rc.local 中调用
+# systemd unit / rc.local
 /path/to/fanctl.sh 25
 ```
 
-## 原理
+## How it works
 
-iDRAC 通过 IPMI Over LAN 暴露 OEM `raw` 命令，核心三条：
+iDRAC exposes OEM `raw` commands over IPMI Over LAN. The three core commands:
 
-| 用途 | raw 命令 |
+| Purpose | raw command |
 |---|---|
-| 切换手动模式 | `raw 0x30 0x30 0x01 0x00` |
-| 恢复自动模式 | `raw 0x30 0x30 0x01 0x01` |
-| 设置转速 | `raw 0x30 0x30 0x02 0xff 0xXX` |
+| Manual mode | `raw 0x30 0x30 0x01 0x00` |
+| Auto mode | `raw 0x30 0x30 0x01 0x01` |
+| Set speed | `raw 0x30 0x30 0x02 0xff 0xXX` |
 
-其中 `0xXX` 为十六进制的转速百分比（`0x00`-`0x64` 对应 0-100%）。
+`0xXX` is the speed percentage in hex (`0x00`–`0x64` maps to 0–100%).
 
-脚本关键设计：
+Key design points:
 
-- `pct2hex()`：十进制百分比 → 两位十六进制（`35` → `0x23`）
-- `set_speed()`：校验范围 1-100，防止设为 0 或超 100%
-- `trap toggle_manual_trap SIGINT SIGTERM`：中断时先恢复自动模式再退出，避免手动模式下无人接管导致过热
+- `pct2hex()`: decimal percentage → two-digit hex (`35` → `0x23`)
+- `set_speed()`: validates range 1–100, preventing 0% or over-100% settings
+- `trap toggle_manual_trap SIGINT SIGTERM`: restores auto mode before exiting on interruption, so fans are never left unmanaged
 
-## 注意事项
+## Caveats
 
-- **风险自担**：手动模式取消了温控保护，转速设太低可能引发过热。建议设合理下限并关注温度。
-- `raw` 命令属厂商私有 OEM 指令，不同代际/型号可能不兼容，本脚本针对 R730（iDRAC8）验证。
-- 脚本启动时会自动切到手动模式，退出/中断时保证恢复自动。
+- **Use at your own risk**: manual mode disables thermal protection. Setting the speed too low may cause overheating. Keep a sensible floor and monitor temperatures.
+- The `raw` commands are vendor OEM instructions; behavior may differ across generations/models. This script is verified on R730 (iDRAC8).
+- The script switches to manual mode on startup and guarantees auto mode is restored on exit / interrupt.
 
 ## License
 
